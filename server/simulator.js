@@ -1,0 +1,43 @@
+// Pretends to be an IoT device.
+// Usage: node simulator.js <device-key> [normal|weak-wifi|low-battery|restart|stuck]
+const [key, scenario = 'normal'] = process.argv.slice(2);
+const SCENARIOS = ['normal', 'weak-wifi', 'low-battery', 'restart', 'stuck'];
+
+if (!key || !SCENARIOS.includes(scenario)) {
+  console.log(`Usage: node simulator.js <device-key> [${SCENARIOS.join('|')}]`);
+  process.exit(1);
+}
+
+const url = process.env.API_URL || 'http://localhost:5000/api/heartbeats';
+const interval = Number(process.env.INTERVAL_MS) || 5000;
+let count = 0;
+let uptime = 0;
+
+async function send() {
+  count += 1;
+  uptime += interval / 1000;
+  if (scenario === 'restart' && count % 5 === 0) uptime = 1;
+
+  const reading = {
+    wifiSignal: scenario === 'weak-wifi' ? Math.max(-95, -60 - count * 5) : -55 - (count % 4),
+    batteryVoltage: scenario === 'low-battery' ? Math.max(3, 3.7 - count * 0.08) : 3.9,
+    freeMemory: 180000,
+    uptime,
+    restartReason: 'power_on',
+    sensorValue: scenario === 'stuck' ? 25 : 25 + (count % 7) / 10,
+  };
+
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-device-key': key },
+      body: JSON.stringify(reading),
+    });
+    console.log(`#${count} ${res.status}`, JSON.stringify(reading));
+  } catch (error) {
+    console.log(`#${count} could not reach the server: ${error.message}`);
+  }
+}
+
+send();
+setInterval(send, interval);
