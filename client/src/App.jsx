@@ -53,6 +53,24 @@ function Incident({ incident, onAction, token }) {
   );
 }
 
+function Signal({ values }) {
+  if (values.length < 2) return <p className="muted">Waiting for readings</p>;
+  const points = values
+    .map((v, i) => `${(i / (values.length - 1)) * 200},${((-45 - v) / 50) * 40}`)
+    .join(' ');
+  return (
+    <svg className="spark" viewBox="0 0 200 40" preserveAspectRatio="none" role="img" aria-label="Wi-Fi trend">
+      <polyline points={points} />
+    </svg>
+  );
+}
+
+function verdictOf(data) {
+  if (!data.ready) return ['bad', 'Not ready'];
+  if (data.warnings.length) return ['risk', 'At risk'];
+  return ['good', 'Ready for the demo'];
+}
+
 function Dashboard({ session, onLogout }) {
   const { token, teamId, name } = session;
   const [data, setData] = useState(null);
@@ -103,82 +121,121 @@ function Dashboard({ session, onLogout }) {
     }
   }
 
+  const [tone, title] = data ? verdictOf(data) : [];
+  const active = data?.incidents.filter((i) => i.status !== 'resolved') ?? [];
+  const history = data?.incidents.filter((i) => i.status === 'resolved') ?? [];
+  const card = (incident) => <Incident key={incident._id} incident={incident} onAction={onAction} token={token} />;
+
   return (
-    <main>
+    <>
       <header>
         <h1>
           Demo<span>Ready</span>
         </h1>
         <p>
-          {teamId} · {name}
+          <strong>{teamId}</strong> · {name}
         </p>
         <button className="ghost" onClick={onLogout}>
           Log out
         </button>
       </header>
-      {error && <p className="error" role="alert">{error}</p>}
+      <main>
+        {error && <p className="error" role="alert">{error}</p>}
+        {data && (
+          <>
+            <section className={`verdict ${tone}`} aria-live="polite">
+              <div className="ring" style={{ '--score': data.score }}>
+                <span>{data.score}%</span>
+              </div>
+              <div>
+                <h2>{title}</h2>
+                {[...data.reasons, ...data.warnings].map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+                {tone === 'good' && <p>Every device is online with no open incidents.</p>}
+              </div>
+              <dl>
+                <div>
+                  <dt>Online</dt>
+                  <dd>
+                    {data.devices.filter((d) => d.status === 'online').length}/{data.devices.length}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Active incidents</dt>
+                  <dd>{active.length}</dd>
+                </div>
+                <div>
+                  <dt>Early warnings</dt>
+                  <dd>{data.warnings.length}</dd>
+                </div>
+              </dl>
+            </section>
 
-      {data && (
-        <>
-          <section className={`panel verdict ${data.ready ? 'good' : 'bad'}`} aria-live="polite">
-            <div className="score">{data.score}%</div>
-            <div>
-              <h2>{data.ready ? 'Ready for the demo' : 'Not ready'}</h2>
-              {data.reasons.map((reason) => (
-                <p key={reason}>{reason}</p>
-              ))}
-              {data.ready && <p>Every device is online with no open incidents.</p>}
+            <div className="columns">
+              <section>
+                <h2>Devices</h2>
+                {data.devices.map((device) => (
+                  <article key={device._id} className="panel">
+                    <h3>
+                      <i className={`dot ${device.status}`} />
+                      {device.name}
+                      <span className={`badge ${device.status}`}>{device.status}</span>
+                    </h3>
+                    <Signal values={device.signal} />
+                    <p className="muted">
+                      {device.signal.length > 0 && `${device.signal.at(-1)} dBm · `}
+                      {Number.isFinite(device.battery) && `${device.battery.toFixed(2)} V · `}
+                      {device.lastHeartbeatAt
+                        ? `seen ${new Date(device.lastHeartbeatAt).toLocaleTimeString()}`
+                        : 'never connected'}
+                    </p>
+                    {device.warnings.map((w) => (
+                      <p key={w.field} className="warning">
+                        {w.message}
+                      </p>
+                    ))}
+                    <button className="link" onClick={() => remove(device)}>
+                      Delete
+                    </button>
+                  </article>
+                ))}
+
+                <form className="row" onSubmit={register}>
+                  <input
+                    required
+                    maxLength={60}
+                    placeholder="New device name"
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  />
+                  <select aria-label="Type" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
+                    <option value="device">Device</option>
+                    <option value="server">Server</option>
+                  </select>
+                  <button type="submit">Add device</button>
+                </form>
+                {newDevice && (
+                  <div className="panel">
+                    <p>Copy this now. The key for {newDevice.name} is shown only once.</p>
+                    <pre>node simulator.js {newDevice.key} dying</pre>
+                    <button onClick={() => setNewDevice(null)}>I have copied it</button>
+                  </div>
+                )}
+              </section>
+
+              <section>
+                <h2>Needs attention</h2>
+                {active.length === 0 && <p className="panel muted">Nothing is broken right now.</p>}
+                {active.map(card)}
+                {history.length > 0 && <h2>History</h2>}
+                {history.map(card)}
+              </section>
             </div>
-          </section>
-
-          <h2>Devices</h2>
-          <div className="grid">
-            {data.devices.map((device) => (
-              <article key={device._id} className={`panel tile ${device.status}`}>
-                <h3>{device.name}</h3>
-                <p>{device.status}</p>
-                <p className="muted">
-                  {device.lastHeartbeatAt
-                    ? `Last seen ${new Date(device.lastHeartbeatAt).toLocaleTimeString()}`
-                    : 'Never connected'}
-                </p>
-                <button className="link" onClick={() => remove(device)}>
-                  Delete
-                </button>
-              </article>
-            ))}
-          </div>
-
-          <form className="row" onSubmit={register}>
-            <input
-              required
-              maxLength={60}
-              placeholder="New device name"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-            />
-            <select aria-label="Type" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-              <option value="device">Device</option>
-              <option value="server">Server</option>
-            </select>
-            <button type="submit">Add device</button>
-          </form>
-          {newDevice && (
-            <div className="panel">
-              <p>Copy this now. The key for {newDevice.name} is shown only once.</p>
-              <pre>node simulator.js {newDevice.key} dying</pre>
-              <button onClick={() => setNewDevice(null)}>I have copied it</button>
-            </div>
-          )}
-
-          <h2>Incidents</h2>
-          {data.incidents.length === 0 && <p className="muted">No incidents yet.</p>}
-          {data.incidents.map((incident) => (
-            <Incident key={incident._id} incident={incident} onAction={onAction} token={token} />
-          ))}
-        </>
-      )}
-    </main>
+          </>
+        )}
+      </main>
+    </>
   );
 }
 

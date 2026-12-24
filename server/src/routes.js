@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import { Device, Heartbeat, Incident } from './models/index.js';
 import { requireTeam } from './services/auth.js';
 import { ACTIVE, diagnoseDevice, openIncident } from './services/monitor.js';
+import { predict } from './services/predict.js';
 
 const router = Router();
 const hashKey = (key) => createHash('sha256').update(key).digest('hex');
@@ -96,12 +97,28 @@ router.get('/overview', async (req, res) => {
     if (device.status === 'online' && !incident) healthy += 1;
   }
 
+  // Recent readings give each card its trend line and early warnings.
+  const cards = await Promise.all(
+    devices.map(async (device) => {
+      const latest = await Heartbeat.find({ deviceId: device._id }).sort({ receivedAt: -1 }).limit(20).lean();
+      const readings = latest.reverse();
+      return {
+        ...device,
+        signal: readings.map((r) => r.wifiSignal).filter(Number.isFinite),
+        battery: readings.at(-1)?.batteryVoltage,
+        warnings: device.status === 'online' ? predict(readings) : [],
+      };
+    }),
+  );
+  const warnings = cards.flatMap((c) => c.warnings.map((w) => `${c.name}: ${w.message}`));
+
   res.json({
-    devices,
+    devices: cards,
     incidents: incidents.map((i) => ({ ...i, deviceName: names.get(String(i.deviceId)) })),
     ready: reasons.length === 0,
     score: devices.length ? Math.round((healthy / devices.length) * 100) : 0,
     reasons,
+    warnings,
   });
 });
 

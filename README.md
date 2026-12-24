@@ -14,7 +14,7 @@ Student IoT devices often stop working at presentation time. DemoReady warns the
 ## Screenshots
 ![Pre-demo check](docs/ready.png)
 ![Incident](docs/incident.png)
-![Diagnosis](docs/diagnosis.png)
+![Diagnosis](docs/diagnostic.png)
 
 ## Architecture
 MongoDB Atlas, Express 5, React with Vite, Node.js, Docker, GitHub Actions.
