@@ -1,19 +1,30 @@
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import express from 'express';
-import cors from 'cors';
 import mongoose from 'mongoose';
+import authRouter from './auth-routes.js';
 import router from './routes.js';
+
+const dist = fileURLToPath(new URL('../../client/dist', import.meta.url));
 
 export function createApp() {
   const app = express();
-  app.use(cors());
   app.use(express.json({ limit: '10kb' }));
 
   app.get('/api/health', (req, res) => {
-    const database = mongoose.connection.readyState === 1 ? 'connected' : 'disconnected';
-    res.json({ server: 'ok', database });
+    const connected = mongoose.connection.readyState === 1;
+    res.status(connected ? 200 : 503).json({ server: 'ok', database: connected ? 'connected' : 'disconnected' });
   });
 
+  app.use('/api/auth', authRouter);
   app.use('/api', router);
+
+  // In production the same server also serves the built React app.
+  if (existsSync(dist)) {
+    app.use(express.static(dist));
+    app.get('/', (req, res) => res.sendFile(path.join(dist, 'index.html')));
+  }
 
   app.use((req, res) => res.status(404).json({ error: 'Not found' }));
 
@@ -22,9 +33,7 @@ export function createApp() {
     if (error.name === 'ValidationError' || error.name === 'CastError') {
       return res.status(400).json({ error: error.message });
     }
-    if (error.type === 'entity.parse.failed') {
-      return res.status(400).json({ error: 'Invalid JSON' });
-    }
+    if (error.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
     console.error(error);
     res.status(500).json({ error: 'Something went wrong' });
   });

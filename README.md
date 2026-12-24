@@ -1,72 +1,63 @@
 # DemoReady
 
-Student IoT devices often stop working at presentation time. DemoReady warns the team early, shows the likely cause and who is fixing it.
+Student IoT devices often stop working at presentation time. DemoReady warns the team early, replays what happened before the failure and shows who is fixing it.
 
 ## Features
-- Register a team's devices and servers, each with its own secret key
-- Heartbeats with Wi-Fi signal, battery voltage, uptime, restart reason and sensor value
-- Offline detection after 90 seconds of silence
-- Rule-based likely cause (power, Wi-Fi, restart, stuck sensor) with evidence
-- One active incident per device, which a teammate claims and resolves
-- Pre-demo check: Ready or Not ready, with reasons
-- Incident history and signal and battery charts
-- Device simulator
+- Live control room with a team readiness score and pre-demo verdict
+- Automatic incidents when a device goes silent for 90 seconds or shows a warning sign
+- Rule-based likely cause: power, Wi-Fi, restart or stuck sensor
+- **Failure replay:** signal, battery, sensor and uptime graphs from before the incident
+- Claim and resolve workflow with one active incident per device
+- Team login, with each team seeing only its own data
+- Device simulator, including a gradual failure
 
-## Technologies and architecture
-MongoDB Atlas, Express 5, React with Vite, Node.js.
+## Screenshots
+![Pre-demo check](docs/ready.png)
+![Incident](docs/incident.png)
+![Diagnosis](docs/diagnosis.png)
+
+## Architecture
+MongoDB Atlas, Express 5, React with Vite, Node.js, Docker, GitHub Actions.
 
 ```
-Device or simulator -> Express API -> MongoDB Atlas
-                         |  offline monitor (every 10 s)
-React dashboard --------> API (refreshes every 5 s)
+Device or simulator --(device key)--> Express API --> MongoDB
+React dashboard -----(team token)---> Express API
+                                      offline monitor (every 10 s)
 ```
 
-- `server/src/models` - Mongoose schemas
-- `server/src/routes.js` - API and input validation
-- `server/src/services` - diagnosis rules and offline monitor
-- `client/src` - dashboard
+In production one container serves both the API and the built React app.
 
-## Run it
-Requires Node.js 22 and a MongoDB Atlas cluster. Create `server/.env`:
+## Security
+- Passwords are hashed with scrypt; login tokens are signed and expire after a day.
+- Device keys are shown once and stored only as SHA-256 hashes.
+- Each request is limited to the logged-in team's devices and incidents.
+
+## Run locally
+Requires Node.js 22. Create `server/.env`:
 
 ```
 PORT=5000
 MONGODB_URI=your_connection_string
+JWT_SECRET=a_long_random_string
 ```
 
-In one terminal:
+Run `npm install` and `npm run dev` in `server`, then the same in `client`. Add a device and run the command shown inside `server`. Scenarios: `normal`, `weak-wifi`, `low-battery`, `restart`, `stuck`, `dying`.
 
-```
-cd server
-npm install
-npm run dev
-```
-
-In a second terminal:
-
-```
-cd client
-npm install
-npm run dev
-```
-
-Open the address Vite shows, add a device, then run the command it gives you inside `server`. Replace `normal` with `weak-wifi`, `low-battery`, `restart` or `stuck` to try each diagnosis.
+Deployment steps are in [DEPLOY.md](DEPLOY.md).
 
 ## Testing
-Run `node --test` inside `server` to test the diagnosis rules.
+Run `node --test` inside `server`. It covers the diagnosis rules and authentication. API tests also run when `MONGODB_TEST_URI` points to a database with "test" in its name (they erase it). GitHub Actions runs them on every push.
 
-## Known limitations
-- No login: anyone who knows a team name can see and change its data. Do not use real or private data.
-- A silent device cannot say why it stopped, so causes are estimates.
+## Known limitations and next steps
 - Tested with a simulator, not physical hardware.
-- If the server itself is down, heartbeats are lost and devices show offline when it returns.
-- A condition that continues after an incident is resolved opens a new incident.
-- Devices cannot yet be edited or deleted.
+- Likely causes are estimates, since a silent device cannot report why it stopped.
+- Each device has one active incident at a time.
+- The deployment uses HTTP; HTTPS is a next step.
+- The login attempt limit resets when the server restarts.
 
 ## Code0 usage
 1. **Database models.** Code0 planned and created them. Review with another AI assistant found that claimed incidents could be duplicated. Starting the server then showed duplicate index warnings that Code0's own checks had not reported. I removed the extra `index: true` lines.
 2. **Diagnosis rules.** Code0 wrote the rules and 19 tests. I ran the tests and all 19 passed. It also asked to run a folder command that was not in its approved plan.
 
 ## Other AI assistance
-Claude helped with planning, review and the API, dashboard and simulator code.
-- While an incident is active, a second problem on the same device is not shown separately.
+Claude helped with planning, review and writing the API, dashboard, simulator, tests and deployment files.
