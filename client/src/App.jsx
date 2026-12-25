@@ -11,7 +11,7 @@ function readSession() {
   }
 }
 
-function Incident({ incident, onAction, token }) {
+function Incident({ incident, online, onAction, token }) {
   const [cause, setCause] = useState('');
   const [replay, setReplay] = useState(false);
   const chosen = cause || incident.cause;
@@ -28,6 +28,19 @@ function Incident({ incident, onAction, token }) {
         {incident.closedAt &&
           ` · Resolved in ${Math.round((new Date(incident.closedAt) - new Date(incident.openedAt)) / 60000)} min`}
       </p>
+      {incident.status !== 'resolved' && (
+        <>
+          <strong>How to fix it</strong>
+          <ol>
+            {FIX_STEPS[incident.cause].map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+        </>
+      )}
+      {incident.status === 'claimed' && !online && (
+        <p className="muted">You can resolve this once the device is back online.</p>
+      )}
       <div className="row">
         <button className="ghost" onClick={() => setReplay(!replay)}>
           {replay ? 'Hide replay' : 'Replay failure'}
@@ -44,7 +57,9 @@ function Incident({ incident, onAction, token }) {
                 </option>
               ))}
             </select>
-            <button onClick={() => onAction(incident._id, 'resolve', chosen)}>Resolve</button>
+            <button disabled={!online} onClick={() => onAction(incident._id, 'resolve', chosen)}>
+              Resolve
+            </button>
           </>
         )}
       </div>
@@ -62,6 +77,36 @@ function Signal({ values }) {
     <svg className="spark" viewBox="0 0 200 40" preserveAspectRatio="none" role="img" aria-label="Wi-Fi trend">
       <polyline points={points} />
     </svg>
+  );
+}
+
+const FIX_STEPS = {
+  wifi: ['Move the device closer to the hotspot', 'Check that the hotspot is on and uses 2.4 GHz', 'Restart the device'],
+  power: ['Plug in the charger or fit a charged battery', 'Check the power cable and connector', 'Wait for readings to return'],
+  restart: ['Use a stronger power supply', 'Disconnect extra sensors or motors and test again', 'Check the serial monitor for crash messages'],
+  stuck_sensor: ['Check the sensor wiring', 'Restart the device', 'Replace the sensor if the value still does not change'],
+  unknown: ['Check power and cables', 'Check the Wi-Fi connection', 'Restart the device and watch the serial monitor'],
+};
+
+const ACTIONS = { switch_hotspot: 'Switch to backup hotspot', reset_sensor: 'Reset the sensor' };
+const PROGRESS = { pending: 'Sending', sent: 'Checking', worked: 'Fix worked', failed: 'Fix failed' };
+
+function Rescue({ device, onFix, onAutoFix }) {
+  const { command, action } = device;
+  const busy = command && ['pending', 'sent'].includes(command.status);
+  return (
+    <div className="rescue">
+      {command && (
+        <p className={`progress ${command.status}`}>
+          {ACTIONS[command.action]}: {PROGRESS[command.status]}
+        </p>
+      )}
+      {action && !busy && <button onClick={() => onFix(device)}>{ACTIONS[action]}</button>}
+      <label>
+        <input type="checkbox" checked={Boolean(device.autoFix)} onChange={(e) => onAutoFix(device, e.target.checked)} />
+        Auto-fix
+      </label>
+    </div>
   );
 }
 
@@ -115,6 +160,10 @@ function Dashboard({ session, onLogout }) {
   const onAction = (id, action, cause) =>
     run(api(`/incidents/${id}/${action}`, { token, method: 'PATCH', body: { name, cause } }));
 
+  const onFix = (device) => run(api(`/devices/${device._id}/commands`, { token, method: 'POST' }));
+  const onAutoFix = (device, on) =>
+    run(api(`/devices/${device._id}/autofix`, { token, method: 'PATCH', body: { on } }));
+
   function remove(device) {
     if (window.confirm(`Delete ${device.name} and its history?`)) {
       run(api(`/devices/${device._id}`, { token, method: 'DELETE' }));
@@ -124,7 +173,15 @@ function Dashboard({ session, onLogout }) {
   const [tone, title] = data ? verdictOf(data) : [];
   const active = data?.incidents.filter((i) => i.status !== 'resolved') ?? [];
   const history = data?.incidents.filter((i) => i.status === 'resolved') ?? [];
-  const card = (incident) => <Incident key={incident._id} incident={incident} onAction={onAction} token={token} />;
+  const card = (incident) => (
+    <Incident
+      key={incident._id}
+      incident={incident}
+      online={data.devices.some((d) => d._id === incident.deviceId && d.status === 'online')}
+      onAction={onAction}
+      token={token}
+    />
+  );
 
   return (
     <>
@@ -195,6 +252,7 @@ function Dashboard({ session, onLogout }) {
                         {w.message}
                       </p>
                     ))}
+                    <Rescue device={device} onFix={onFix} onAutoFix={onAutoFix} />
                     <button className="link" onClick={() => remove(device)}>
                       Delete
                     </button>

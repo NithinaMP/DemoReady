@@ -1,6 +1,7 @@
 // Pretends to be an IoT device.
 // Usage: node simulator.js <device-key> [scenario]
-const [key, scenario = 'normal'] = process.argv.slice(2);
+const [key, start = 'normal'] = process.argv.slice(2);
+let scenario = start;
 const SCENARIOS = ['normal', 'weak-wifi', 'low-battery', 'restart', 'stuck', 'dying'];
 
 if (!key || !SCENARIOS.includes(scenario)) {
@@ -36,12 +37,19 @@ async function send() {
       headers: { 'Content-Type': 'application/json', 'x-device-key': key },
       body: JSON.stringify(reading),
     });
+    const { command } = await res.json();
+    if (command) {
+      // A real device would act on this in its firmware.
+      console.log(`>>> Received command: ${command}`);
+      if (command === 'switch_hotspot' && ['weak-wifi', 'dying'].includes(scenario)) scenario = 'normal';
+      if (command === 'reset_sensor' && scenario === 'stuck') scenario = 'normal';
+    }
     console.log(`#${count} ${res.status}  signal ${reading.wifiSignal} dBm  battery ${reading.batteryVoltage.toFixed(2)} V`);
   } catch (error) {
     console.log(`#${count} could not reach the server: ${error.message}`);
   }
 
-  if (scenario === 'dying' && count >= 14) {
+  if (scenario === 'dying' && count >= 20) {
     console.log('The device has stopped. Watch the dashboard.');
     process.exit(0);
   }

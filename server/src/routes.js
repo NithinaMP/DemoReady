@@ -5,6 +5,9 @@ import { Device, Heartbeat, Incident } from './models/index.js';
 import { requireTeam } from './services/auth.js';
 import { ACTIVE, diagnoseDevice, openIncident } from './services/monitor.js';
 import { predict } from './services/predict.js';
+import { Command } from './models/command.js';
+import { createCommand, nextCommand } from './services/commands.js';
+import { actionFor } from './services/rescue.js';
 
 const router = Router();
 const hashKey = (key) => createHash('sha256').update(key).digest('hex');
@@ -35,7 +38,8 @@ router.post('/heartbeats', async (req, res) => {
   const result = await diagnoseDevice(device._id);
   if (result.cause !== 'unknown') await openIncident(device._id, result);
 
-  res.status(201).json({ ok: true });
+  // The reply carries any fix the device should carry out.
+  res.status(201).json({ ok: true, command: await nextCommand(device) });
 });
 
 router.use(requireTeam);
@@ -75,7 +79,32 @@ router.delete('/devices/:id', async (req, res) => {
   if (!device) return notFound(res);
   await Heartbeat.deleteMany({ deviceId: device._id });
   await Incident.deleteMany({ deviceId: device._id });
+  await Command.deleteMany({ deviceId: device._id });
   await Device.deleteOne({ _id: device._id });
+  res.json({ ok: true });
+});
+
+router.post('/devices/:id/commands', async (req, res) => {
+  const device = await ownDevice(req);
+  if (!device) return notFound(res);
+  if (device.status !== 'online') return res.status(409).json({ error: 'The device is offline' });
+
+  // The server decides the action, so a client cannot send an arbitrary command.
+  const latest = await Heartbeat.find({ deviceId: device._id }).sort({ receivedAt: -1 }).limit(20).lean();
+  const incidents = await Incident.find({ deviceId: device._id, status: { $in: ACTIVE } }).lean();
+  const action = actionFor(predict(latest.reverse()), incidents);
+  if (!action) return res.status(409).json({ error: 'There is nothing to fix remotely' });
+
+  const command = await createCommand(device._id, action);
+  if (!command) return res.status(409).json({ error: 'A fix is already in progress' });
+  res.status(201).json(command);
+});
+
+router.patch('/devices/:id/autofix', async (req, res) => {
+  const device = await ownDevice(req);
+  if (!device) return notFound(res);
+  if (typeof req.body?.on !== 'boolean') return res.status(400).json({ error: 'on must be true or false' });
+  await Device.updateOne({ _id: device._id }, { autoFix: req.body.on });
   res.json({ ok: true });
 });
 
@@ -102,11 +131,18 @@ router.get('/overview', async (req, res) => {
     devices.map(async (device) => {
       const latest = await Heartbeat.find({ deviceId: device._id }).sort({ receivedAt: -1 }).limit(20).lean();
       const readings = latest.reverse();
+      const [command] = await Command.find({ deviceId: device._id }).sort({ createdAt: -1 }).limit(1).lean();
+      const warnings = device.status === 'online' ? predict(readings) : [];
+      const active = incidents.filter(
+        (i) => String(i.deviceId) === String(device._id) && ACTIVE.includes(i.status),
+      );
       return {
         ...device,
         signal: readings.map((r) => r.wifiSignal).filter(Number.isFinite),
         battery: readings.at(-1)?.batteryVoltage,
-        warnings: device.status === 'online' ? predict(readings) : [],
+        warnings,
+        command,
+        action: device.status === 'online' ? actionFor(warnings, active) : null,
       };
     }),
   );
@@ -159,6 +195,14 @@ router.patch('/incidents/:id/resolve', async (req, res) => {
   if (!name || !CAUSES.includes(cause)) {
     return res.status(400).json({ error: 'Your name and a valid cause are required' });
   }
+  // "Resolved" must mean recovered: the device has to be sending readings again.
+  const incident = await ownIncident(req);
+  if (!incident) return notFound(res);
+  const device = await Device.findOne({ _id: incident.deviceId });
+  if (device.status !== 'online') {
+    return res.status(409).json({ error: 'The device is still offline' });
+  }
+
   const now = new Date();
   await move(req, res, 'claimed', { status: 'resolved', cause, resolvedBy: name, resolvedAt: now, closedAt: now });
 });

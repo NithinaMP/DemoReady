@@ -58,8 +58,11 @@ test('a silent device opens one incident, which is claimed and resolved', { skip
   const resolve = { name: 'Tintu', cause: 'unknown' };
   assert.equal((await call('PATCH', `/incidents/${id}/resolve`, resolve, auth)).status, 409);
   assert.equal((await call('PATCH', `/incidents/${id}/claim`, { name: 'Tintu' }, auth)).status, 200);
+  // Still offline, so it cannot be resolved yet.
+  assert.equal((await call('PATCH', `/incidents/${id}/resolve`, resolve, auth)).status, 409);
+  await call('POST', '/heartbeats', { wifiSignal: -60, uptime: 10 }, { 'x-device-key': device.key });
   assert.equal((await call('PATCH', `/incidents/${id}/resolve`, resolve, auth)).status, 200);
-  assert.equal((await call('GET', `/incidents/${id}/replay`, null, auth)).data.readings.length, 1);
+  assert.equal((await call('GET', `/incidents/${id}/replay`, null, auth)).data.readings.length, 2);
 
   const other = await register('bravo');
   assert.equal((await call('GET', `/incidents/${id}/replay`, null, other)).status, 404);

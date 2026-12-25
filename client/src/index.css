@@ -49,3 +49,8 @@ figure { margin: 14px 0; font-size: 0.85rem; }
 .replay svg { width: 100%; height: 60px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; }
 .replay .marker { stroke: #dc2626; stroke-width: 2; vector-effect: non-scaling-stroke; }
 .replay .silent { fill: #dc2626; opacity: 0.12; }
+.rescue { display: grid; gap: 8px; margin: 10px 0; justify-items: start; }
+.progress { margin: 0; padding: 6px 10px; border-radius: 8px; background: #e0f2fe; color: #075985; font-weight: 600; }
+.progress.worked { background: #d1fae5; color: #065f46; }
+.progress.failed { background: #fee2e2; color: #991b1b; }
+button:disabled { opacity: 0.45; cursor: not-allowed; }

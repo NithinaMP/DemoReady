@@ -28,6 +28,7 @@ const deviceSchema = new mongoose.Schema({
   lastHeartbeatAt: {
     type: Date
   },
+  autoFix: { type: Boolean, default: false },
   metadata: {
     type: Object
   }
