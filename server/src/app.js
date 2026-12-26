@@ -10,6 +10,8 @@ const dist = fileURLToPath(new URL('../../client/dist', import.meta.url));
 
 export function createApp() {
   const app = express();
+  // Behind Render's proxy, use the visitor's address for the login limit.
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '10kb' }));
 
   app.get('/api/health', (req, res) => {

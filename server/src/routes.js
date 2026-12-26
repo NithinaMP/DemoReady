@@ -108,49 +108,65 @@ router.patch('/devices/:id/autofix', async (req, res) => {
   res.json({ ok: true });
 });
 
-// One call gives the dashboard everything, including the pre-demo verdict.
+// Groups documents by deviceId, keeping their order.
+function byDevice(items) {
+  const groups = new Map();
+  for (const item of items) {
+    const id = String(item.deviceId);
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(item);
+  }
+  return groups;
+}
+
+// One call gives the dashboard everything. The number of queries stays the same
+// however many devices a team has.
 router.get('/overview', async (req, res) => {
   const devices = await teamDevices(req.teamId);
   const ids = devices.map((d) => d._id);
-  const incidents = await Incident.find({ deviceId: { $in: ids } }).sort({ openedAt: -1 }).limit(50).lean();
-  const names = new Map(devices.map((d) => [String(d._id), d.name]));
+  const recently = new Date(Date.now() - 10 * 60_000);
+
+  const [active, resolved, heartbeats, commands] = await Promise.all([
+    Incident.find({ deviceId: { $in: ids }, status: { $in: ACTIVE } }).sort({ openedAt: -1 }).lean(),
+    Incident.find({ deviceId: { $in: ids }, status: 'resolved' }).sort({ openedAt: -1 }).limit(20).lean(),
+    Heartbeat.find({ deviceId: { $in: ids }, receivedAt: { $gte: recently } }).sort({ receivedAt: 1 }).lean(),
+    Command.find({ deviceId: { $in: ids }, createdAt: { $gte: recently } }).sort({ createdAt: -1 }).lean(),
+  ]);
+  const readingsOf = byDevice(heartbeats);
+  const commandsOf = byDevice(commands);
+  const activeOf = byDevice(active);
 
   const reasons = devices.length ? [] : ['No devices registered'];
+  const warnings = [];
   let healthy = 0;
-  for (const device of devices) {
-    const incident = incidents.find(
-      (i) => String(i.deviceId) === String(device._id) && ACTIVE.includes(i.status),
-    );
-    if (device.status !== 'online') reasons.push(`${device.name} is offline`);
-    if (incident) reasons.push(`${device.name} has an unresolved incident (${incident.cause})`);
-    if (device.status === 'online' && !incident) healthy += 1;
-  }
 
-  // Recent readings give each card its trend line and early warnings.
-  const cards = await Promise.all(
-    devices.map(async (device) => {
-      const latest = await Heartbeat.find({ deviceId: device._id }).sort({ receivedAt: -1 }).limit(20).lean();
-      const readings = latest.reverse();
-      const [command] = await Command.find({ deviceId: device._id }).sort({ createdAt: -1 }).limit(1).lean();
-      const warnings = device.status === 'online' ? predict(readings) : [];
-      const active = incidents.filter(
-        (i) => String(i.deviceId) === String(device._id) && ACTIVE.includes(i.status),
-      );
-      return {
-        ...device,
-        signal: readings.map((r) => r.wifiSignal).filter(Number.isFinite),
-        battery: readings.at(-1)?.batteryVoltage,
-        warnings,
-        command,
-        action: device.status === 'online' ? actionFor(warnings, active) : null,
-      };
-    }),
-  );
-  const warnings = cards.flatMap((c) => c.warnings.map((w) => `${c.name}: ${w.message}`));
+  const cards = devices.map((device) => {
+    const id = String(device._id);
+    const readings = (readingsOf.get(id) ?? []).slice(-20);
+    const incidents = activeOf.get(id) ?? [];
+    const online = device.status === 'online';
+    const early = online ? predict(readings) : [];
 
+    if (!online) reasons.push(`${device.name} is offline`);
+    else if (incidents.length) reasons.push(`${device.name} has an unresolved incident (${incidents[0].cause})`);
+    else healthy += 1;
+    warnings.push(...early.map((w) => `${device.name}: ${w.message}`));
+
+    return {
+      ...device,
+      signal: readings.map((r) => r.wifiSignal).filter(Number.isFinite),
+      battery: readings.at(-1)?.batteryVoltage,
+      sensor: readings.at(-1)?.sensorValue,
+      warnings: early,
+      command: commandsOf.get(id)?.[0],
+      action: online ? actionFor(early, incidents) : null,
+    };
+  });
+
+  const names = new Map(devices.map((d) => [String(d._id), d.name]));
   res.json({
     devices: cards,
-    incidents: incidents.map((i) => ({ ...i, deviceName: names.get(String(i.deviceId)) })),
+    incidents: [...active, ...resolved].map((i) => ({ ...i, deviceName: names.get(String(i.deviceId)) })),
     ready: reasons.length === 0,
     score: devices.length ? Math.round((healthy / devices.length) * 100) : 0,
     reasons,
