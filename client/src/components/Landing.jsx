@@ -1,52 +1,52 @@
-const STEPS = [
-  ['Connect', 'Add each device and give it a secret key. It reports in every few seconds.'],
-  ['Watch', 'One wall shows every device. Fading signal or a draining battery is flagged early.'],
-  ['Rescue', 'Send a remote fix, follow guided steps and confirm the device really recovered.'],
+const CUES = [
+  ['CUE 01', 'Connect', 'Each device gets a secret key and reports in every few seconds.'],
+  ['CUE 02', 'Watch', 'A fading signal or draining battery raises a HOLD before anything dies.'],
+  ['CUE 03', 'Rescue', 'Send a remote fix, or follow guided steps. Recovery is checked, not assumed.'],
+  ['CUE 04', 'Replay', 'See what the signal, battery and sensor did before the failure.'],
 ];
-
-const FEATURES = [
-  ['Early warning', 'Trend lines estimate when a reading will cross its limit.'],
-  ['Failure replay', 'See signal, battery and sensor values leading up to the failure.'],
-  ['Remote Rescue', 'Switch to a backup hotspot or reset a sensor, then verify it worked.'],
-  ['Clear ownership', 'A teammate claims each incident, so nobody works on it twice.'],
-];
+const TICKER = 'EARLY WARNING ✦ FAILURE REPLAY ✦ REMOTE RESCUE ✦ STAGE MODE ✦ ';
+const LAMPS = ['ok', 'ok', 'ok', 'warn', 'ok', 'ok', 'ok', 'ok', 'stop', 'ok', 'ok', 'ok'];
 
 export default function Landing({ onStart }) {
   return (
     <div className="landing">
       <nav>
-        <b>
+        <b className="logo">
           Demo<span>Ready</span>
         </b>
         <button className="ghost" onClick={onStart}>
           Sign in
         </button>
       </nav>
+
       <section className="hero">
-        <p className="eyebrow">IoT failure detection and recovery</p>
-        <h1>
-          Know your device is failing <em>before your audience does.</em>
-        </h1>
-        <p>
-          DemoReady watches your devices during the moments that matter, warns you early and helps you bring them back.
-        </p>
-        <button onClick={onStart}>Get started</button>
-        <svg viewBox="0 0 600 90" className="heartbeat" aria-hidden="true">
-          <path d="M0 45H150l18-30 22 60 20-45 14 15h110l18-30 22 60 20-45 14 15h192" pathLength="1" />
-        </svg>
+        <div>
+          <p className="eyebrow">The backstage crew for your IoT project</p>
+          <h1>
+            Your device will not <mark>die on stage</mark> unnoticed.
+          </h1>
+          <p>Live health, early warnings and remote rescue for the ten minutes that decide your grade.</p>
+          <button onClick={onStart}>Open the control desk →</button>
+        </div>
+        <figure className="board" aria-label="Illustration of a device board">
+          <figcaption>ILLUSTRATION · CUE BOARD</figcaption>
+          <div>
+            {LAMPS.map((state, i) => (
+              <i key={i} className={`lamp ${state}`} style={{ animationDelay: `${i * 0.15}s` }} />
+            ))}
+          </div>
+          <strong>HOLD</strong>
+        </figure>
       </section>
-      <section className="trio">
-        {STEPS.map(([title, text], i) => (
-          <article key={title}>
-            <b>{i + 1}</b>
-            <h3>{title}</h3>
-            <p>{text}</p>
-          </article>
-        ))}
-      </section>
-      <section className="features">
-        {FEATURES.map(([title, text]) => (
-          <article key={title}>
+
+      <div className="ticker" aria-hidden="true">
+        <span>{TICKER.repeat(4)}</span>
+      </div>
+
+      <section className="cues">
+        {CUES.map(([cue, title, text]) => (
+          <article key={cue}>
+            <small>{cue}</small>
             <h3>{title}</h3>
             <p>{text}</p>
           </article>

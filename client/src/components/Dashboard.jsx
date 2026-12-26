@@ -4,6 +4,7 @@ import { DEMO_PREFIX, startDemo } from '../demo.js';
 import DeviceDrawer from './DeviceDrawer.jsx';
 import Guide from './Guide.jsx';
 import IncidentCard from './IncidentCard.jsx';
+import Stage from './Stage.jsx';
 
 const FILTERS = ['all', 'healthy', 'risk', 'down'];
 const LABELS = { all: 'All', healthy: 'Healthy', risk: 'At risk', down: 'Needs attention' };
@@ -28,6 +29,8 @@ export default function Dashboard({ session, onLogout }) {
   const [guide, setGuide] = useState(() => !seenGuide());
   const [demo, setDemo] = useState('off');
   const stopDemo = useRef(null);
+  const [leaving, setLeaving] = useState(false);
+  const [stage, setStage] = useState(false);
 
   const fail = useCallback((e) => (e.status === 401 ? onLogout() : setError(e.message)), [onLogout]);
   const load = useCallback(
@@ -127,7 +130,7 @@ export default function Dashboard({ session, onLogout }) {
   );
   const current = devices.find((d) => d._id === selected);
   const tone = !data?.ready ? 'bad' : data.warnings.length ? 'risk' : 'good';
-  const title = { bad: 'Not ready', risk: 'At risk', good: 'Ready for the demo' }[tone];
+  const title = { bad: 'Stop. Not ready.', risk: 'Hold. Something is fading.', good: 'Go. You are ready.' }[tone];
   const lines = data ? [...data.reasons, ...data.warnings] : [];
 
   const card = (incident) => (
@@ -143,6 +146,23 @@ export default function Dashboard({ session, onLogout }) {
   return (
     <>
       {guide && <Guide onClose={closeGuide} />}
+      {stage && data && (
+        <Stage tone={tone} devices={devices} stateOf={stateOf} lines={lines} onFix={onFix} onClose={() => setStage(false)} />
+      )}
+      {leaving && (
+        <div className="overlay">
+          <div className="guide" role="alertdialog" aria-modal="true" aria-labelledby="leave-title">
+            <h2 id="leave-title">Are you sure you want to log out?</h2>
+            {demo === 'running' && <p>The live demo will stop.</p>}
+            <div className="row">
+              <button className="ghost" autoFocus onClick={() => setLeaving(false)}>
+                Stay
+              </button>
+              <button onClick={onLogout}>Log out</button>
+            </div>
+          </div>
+        </div>
+      )}
       <header>
         <h1>
           Demo<span>Ready</span>
@@ -153,7 +173,10 @@ export default function Dashboard({ session, onLogout }) {
         <button className="ghost" onClick={() => setGuide(true)}>
           How it works
         </button>
-        <button className="ghost" onClick={onLogout}>
+        <button className="ghost" onClick={() => setStage(true)}>
+          Stage mode
+        </button>
+        <button className="ghost" onClick={() => setLeaving(true)}>
           Log out
         </button>
       </header>
