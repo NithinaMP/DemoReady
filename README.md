@@ -34,6 +34,7 @@ flowchart LR
 | Guided fixes | Lists steps for each likely cause |
 | Verified resolve | An incident can be resolved by a person only when the device is online |
 | Team workspace | Password login, and a teammate claims each incident |
+| Stage Mode | Full-screen GO, HOLD or STOP view for the projector |
 
 ## Screenshots
 
